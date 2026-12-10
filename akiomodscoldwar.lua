@@ -1,3 +1,415 @@
+-- ============================================================
+-- BLOQUE DE ACTIVACIÓN POR CLAVE
+-- ============================================================
+local BASE = "https://akio-key-system.akiomods2.workers.dev"
+local API = BASE .. "/api/redeem"
+local API_VALIDAR = BASE .. "/api/validate"
+local ARCHIVO_SESION = "akio_licencia.json"
+
+local function pedirClave()
+	local Players = game:GetService("Players")
+	local Http = game:GetService("HttpService")
+	local UIS = game:GetService("UserInputService")
+	local lpA = Players.LocalPlayer
+
+	local function miHwid()
+		local ok, id = pcall(function()
+			return gethwid and gethwid() or (syn and syn.get_hwid and syn.get_hwid())
+		end)
+		if ok and type(id) == "string" and #id > 8 then return id end
+		return "uid" .. lpA.UserId
+	end
+
+	local function hayArchivos()
+		return type(writefile) == "function" and type(readfile) == "function"
+	end
+
+	local function leerGuardado()
+		if not hayArchivos() then return nil end
+		if type(isfile) == "function" and not isfile(ARCHIVO_SESION) then return nil end
+		local ok, raw = pcall(readfile, ARCHIVO_SESION)
+		if not ok or type(raw) ~= "string" then return nil end
+		local ok2, d = pcall(Http.JSONDecode, Http, raw)
+		if not ok2 or type(d) ~= "table" then return nil end
+		if type(d.token) ~= "string" or type(d.exp) ~= "number" then return nil end
+		if d.exp <= os.time() then return nil end
+		return { token = d.token, expiresAt = d.exp }
+	end
+
+	local function guardar(token, exp)
+		if not hayArchivos() then return end
+		pcall(writefile, ARCHIVO_SESION, Http:JSONEncode({ token = token, exp = exp }))
+	end
+
+	local function borrarGuardado()
+		if type(delfile) == "function" then pcall(delfile, ARCHIVO_SESION) end
+	end
+
+	local function sesionSigueViva(token)
+		local req = (syn and syn.request) or (http and http.request) or http_request or request
+		if not req then return true end
+		local ok, res = pcall(req, {
+			Url = API_VALIDAR,
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = Http:JSONEncode({ session = token, deviceId = miHwid() }),
+		})
+		if not ok or type(res) ~= "table" then return true end
+		local bien, datos = pcall(Http.JSONDecode, Http, res.Body or "")
+		if not bien or type(datos) ~= "table" then return true end
+		return datos.valid == true
+	end
+
+	local guardada = leerGuardado()
+	if guardada then
+		if sesionSigueViva(guardada.token) then
+			return guardada
+		end
+		borrarGuardado()
+	end
+
+	-- ---------------- UI ----------------
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "ActivacionAkiomods"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 9999
+	gui.IgnoreGuiInset = true
+	local host = (gethui and gethui()) or game:GetService("CoreGui")
+	if not pcall(function() gui.Parent = host end) then
+		gui.Parent = lpA:WaitForChild("PlayerGui")
+	end
+
+	local f = Instance.new("Frame")
+	f.Size = UDim2.fromOffset(380, 240)
+	f.Position = UDim2.fromScale(0.5, 0.5)
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.BackgroundColor3 = Color3.fromRGB(17, 17, 20)
+	f.BorderSizePixel = 0
+	f.Parent = gui
+	local cf = Instance.new("UICorner"); cf.CornerRadius = UDim.new(0, 8); cf.Parent = f
+	local sf = Instance.new("UIStroke"); sf.Color = Color3.fromRGB(48, 48, 56); sf.Thickness = 1; sf.Parent = f
+
+	local barra = Instance.new("Frame")
+	barra.Size = UDim2.new(1, 0, 0, 32)
+	barra.BackgroundTransparency = 1
+	barra.Parent = f
+
+	local titulo = Instance.new("TextLabel")
+	titulo.Text = "ACTIVACIÓN · AKIOMODS"
+	titulo.Position = UDim2.fromOffset(12, 8)
+	titulo.Size = UDim2.fromOffset(280, 16)
+	titulo.BackgroundTransparency = 1
+	titulo.Font = Enum.Font.GothamBold
+	titulo.TextSize = 12
+	titulo.TextColor3 = Color3.fromRGB(90, 190, 255)
+	titulo.TextXAlignment = Enum.TextXAlignment.Left
+	titulo.Parent = barra
+
+	local arrastrando, acum, ini, pos0 = false, Vector2.zero, nil, nil
+	barra.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			arrastrando = true
+			acum = Vector2.zero
+			ini = i.Position
+			pos0 = f.Position
+		end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if not arrastrando or not pos0 then return end
+		local delta
+		if i.UserInputType == Enum.UserInputType.MouseMovement then
+			delta = i.Delta
+		elseif i.UserInputType == Enum.UserInputType.Touch then
+			delta = i.Position - ini
+			ini = i.Position
+		else
+			return
+		end
+		acum += delta
+		f.Position = UDim2.new(pos0.X.Scale, pos0.X.Offset + acum.X, pos0.Y.Scale, pos0.Y.Offset + acum.Y)
+	end)
+	UIS.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			arrastrando = false
+			pos0 = nil
+		end
+	end)
+
+	local vista = Instance.new("Frame")
+	vista.Position = UDim2.fromOffset(16, 40)
+	vista.Size = UDim2.new(1, -32, 0, 190)
+	vista.BackgroundTransparency = 1
+	vista.Parent = f
+
+	local sub = Instance.new("TextLabel")
+	sub.Text = "Pega tu clave AKIO- para entrar"
+	sub.Size = UDim2.new(1, 0, 0, 14)
+	sub.BackgroundTransparency = 1
+	sub.Font = Enum.Font.Gotham
+	sub.TextSize = 11
+	sub.TextColor3 = Color3.fromRGB(140, 146, 160)
+	sub.TextXAlignment = Enum.TextXAlignment.Left
+	sub.Parent = vista
+
+	local caja = Instance.new("TextBox")
+	caja.Text = ""
+	caja.PlaceholderText = "AKIO-XXXXXX-XXXXXX-XXXXXX-XXXXXX"
+	caja.PlaceholderColor3 = Color3.fromRGB(80, 84, 96)
+	caja.Position = UDim2.fromOffset(0, 20)
+	caja.Size = UDim2.new(1, 0, 0, 38)
+	caja.BackgroundColor3 = Color3.fromRGB(26, 26, 31)
+	caja.BorderSizePixel = 0
+	caja.Font = Enum.Font.Code
+	caja.TextSize = 13
+	caja.TextColor3 = Color3.fromRGB(235, 235, 240)
+	caja.ClearTextOnFocus = false
+	caja.Parent = vista
+	local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0, 6); cc.Parent = caja
+
+	local limpiando = false
+	caja:GetPropertyChangedSignal("Text"):Connect(function()
+		if limpiando then return end
+		limpiando = true
+		local hex = caja.Text:upper():gsub("^%s*AKIO%-?", ""):gsub("[^0-9A-F]", ""):sub(1, 24)
+		if #hex == 0 then
+			caja.Text = ""
+		else
+			local g = {}
+			for i = 1, #hex, 6 do table.insert(g, hex:sub(i, i + 5)) end
+			caja.Text = "AKIO-" .. table.concat(g, "-")
+		end
+		limpiando = false
+	end)
+
+	local boton = Instance.new("TextButton")
+	boton.Text = "ACTIVAR"
+	boton.Position = UDim2.fromOffset(0, 66)
+	boton.Size = UDim2.new(1, 0, 0, 36)
+	boton.BackgroundColor3 = Color3.fromRGB(60, 160, 255)
+	boton.BorderSizePixel = 0
+	boton.Font = Enum.Font.GothamBold
+	boton.TextSize = 12
+	boton.TextColor3 = Color3.fromRGB(255, 255, 255)
+	boton.Parent = vista
+	local cb = Instance.new("UICorner"); cb.CornerRadius = UDim.new(0, 6); cb.Parent = boton
+
+	local estado = Instance.new("TextLabel")
+	estado.Text = ""
+	estado.Position = UDim2.fromOffset(0, 108)
+	estado.Size = UDim2.new(1, 0, 0, 40)
+	estado.BackgroundTransparency = 1
+	estado.Font = Enum.Font.Gotham
+	estado.TextSize = 11
+	estado.TextColor3 = Color3.fromRGB(140, 146, 160)
+	estado.TextWrapped = true
+	estado.TextYAlignment = Enum.TextYAlignment.Top
+	estado.Parent = vista
+
+	local salir = Instance.new("TextButton")
+	salir.Text = "salir"
+	salir.Position = UDim2.fromOffset(0, 152)
+	salir.Size = UDim2.new(1, 0, 0, 18)
+	salir.BackgroundTransparency = 1
+	salir.Font = Enum.Font.Gotham
+	salir.TextSize = 10
+	salir.TextColor3 = Color3.fromRGB(140, 146, 160)
+	salir.Parent = vista
+
+	local sesion = Instance.new("Frame")
+	sesion.Position = UDim2.fromOffset(16, 40)
+	sesion.Size = UDim2.new(1, -32, 0, 190)
+	sesion.BackgroundTransparency = 1
+	sesion.Visible = false
+	sesion.Parent = f
+
+	local etiquetaOk = Instance.new("TextLabel")
+	etiquetaOk.Text = "SESIÓN ACTIVA"
+	etiquetaOk.Size = UDim2.new(1, 0, 0, 14)
+	etiquetaOk.BackgroundTransparency = 1
+	etiquetaOk.Font = Enum.Font.GothamBold
+	etiquetaOk.TextSize = 10
+	etiquetaOk.TextColor3 = Color3.fromRGB(80, 230, 120)
+	etiquetaOk.Parent = sesion
+
+	local reloj = Instance.new("TextLabel")
+	reloj.Text = "12:00:00"
+	reloj.Position = UDim2.fromOffset(0, 18)
+	reloj.Size = UDim2.new(1, 0, 0, 44)
+	reloj.BackgroundTransparency = 1
+	reloj.Font = Enum.Font.GothamBold
+	reloj.TextSize = 34
+	reloj.TextColor3 = Color3.fromRGB(235, 235, 240)
+	reloj.Parent = sesion
+
+	local pieTiempo = Instance.new("TextLabel")
+	pieTiempo.Text = "tiempo restante"
+	pieTiempo.Position = UDim2.fromOffset(0, 62)
+	pieTiempo.Size = UDim2.new(1, 0, 0, 12)
+	pieTiempo.BackgroundTransparency = 1
+	pieTiempo.Font = Enum.Font.Gotham
+	pieTiempo.TextSize = 10
+	pieTiempo.TextColor3 = Color3.fromRGB(140, 146, 160)
+	pieTiempo.Parent = sesion
+
+	local continuar = Instance.new("TextButton")
+	continuar.Text = "CONTINUAR"
+	continuar.Position = UDim2.fromOffset(0, 84)
+	continuar.Size = UDim2.new(1, 0, 0, 36)
+	continuar.BackgroundColor3 = Color3.fromRGB(60, 160, 255)
+	continuar.BorderSizePixel = 0
+	continuar.Font = Enum.Font.GothamBold
+	continuar.TextSize = 12
+	continuar.TextColor3 = Color3.fromRGB(255, 255, 255)
+	continuar.Parent = sesion
+	local cco = Instance.new("UICorner"); cco.CornerRadius = UDim.new(0, 6); cco.Parent = continuar
+
+	local cambiarClave = Instance.new("TextButton")
+	cambiarClave.Text = "usar otra clave"
+	cambiarClave.Position = UDim2.fromOffset(0, 126)
+	cambiarClave.Size = UDim2.new(1, 0, 0, 20)
+	cambiarClave.BackgroundTransparency = 1
+	cambiarClave.Font = Enum.Font.Gotham
+	cambiarClave.TextSize = 10
+	cambiarClave.TextColor3 = Color3.fromRGB(140, 146, 160)
+	cambiarClave.Parent = sesion
+
+	local co = coroutine.running()
+	local terminado, resultado, ocupado, fallos, gen = false, nil, false, 0, 0
+
+	local function cerrar(v)
+		if terminado then return end
+		terminado = true
+		resultado = v
+		gui:Destroy()
+		task.spawn(co, v)
+	end
+
+	local function pintar(t, color)
+		estado.Text = t
+		estado.TextColor3 = color or Color3.fromRGB(140, 146, 160)
+	end
+
+	local function mostrarSesion(token, exp)
+		gen += 1
+		local miGen = gen
+		vista.Visible = false
+		sesion.Visible = true
+		titulo.TextColor3 = Color3.fromRGB(80, 230, 120)
+		task.spawn(function()
+			while not terminado and miGen == gen do
+				local resto = exp - os.time()
+				if resto <= 0 then
+					borrarGuardado()
+					terminado = true
+					gui:Destroy()
+					task.spawn(co, nil)
+					return
+				end
+				reloj.Text = string.format("%02d:%02d:%02d",
+					resto // 3600, (resto % 3600) // 60, resto % 60)
+				task.wait(1)
+			end
+		end)
+		resultado = { token = token, expiresAt = exp }
+	end
+
+	local function enviar()
+		if ocupado or terminado then return end
+
+		local hex = caja.Text:upper():gsub("^AKIO%-?", ""):gsub("[^0-9A-F]", "")
+		if #hex < 24 then
+			pintar("La clave debe tener 24 caracteres después de AKIO-.", Color3.fromRGB(255, 110, 110))
+			return
+		end
+		local grupos = {}
+		for i = 1, 24, 6 do table.insert(grupos, hex:sub(i, i + 5)) end
+		local clave = "AKIO-" .. table.concat(grupos, "-")
+
+		ocupado = true
+		boton.Text = "VERIFICANDO..."
+		boton.BackgroundColor3 = Color3.fromRGB(50, 50, 58)
+		pintar("Consultando...", Color3.fromRGB(140, 146, 160))
+
+		local req = (syn and syn.request) or (http and http.request) or http_request or request
+		local ok, res = pcall(req, {
+			Url = API,
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = Http:JSONEncode({ key = clave, deviceId = miHwid() }),
+		})
+
+		ocupado = false
+		boton.Text = "ACTIVAR"
+		boton.BackgroundColor3 = Color3.fromRGB(60, 160, 255)
+
+		if not ok or type(res) ~= "table" then
+			pintar("Sin conexión con el servidor de licencias.", Color3.fromRGB(255, 110, 110))
+			return
+		end
+
+		local bien, datos = pcall(Http.JSONDecode, Http, res.Body or "")
+		if not bien or type(datos) ~= "table" then
+			pintar("Respuesta inesperada del servidor (" .. tostring(res.StatusCode) .. ").", Color3.fromRGB(255, 110, 110))
+			return
+		end
+
+		if datos.success and datos.session then
+			fallos = 0
+			local exp = tonumber(datos.expiresAt) or (os.time() + 43200)
+			guardar(datos.session, exp)
+			mostrarSesion(datos.session, exp)
+			return
+		end
+
+		if datos.error and datos.message then
+			pintar(datos.error .. ": " .. datos.message, Color3.fromRGB(255, 110, 110))
+			return
+		end
+
+		fallos += 1
+		pintar(datos.message or "No se pudo verificar la clave.", Color3.fromRGB(255, 110, 110))
+		if fallos >= 3 then
+			fallos = 0
+			ocupado = true
+			for i = 15, 1, -1 do
+				boton.Text = "ESPERA " .. i .. "s"
+				task.wait(1)
+			end
+			ocupado = false
+			boton.Text = "ACTIVAR"
+		end
+	end
+
+	boton.MouseButton1Click:Connect(enviar)
+	caja.FocusLost:Connect(function(enter) if enter then enviar() end end)
+	salir.MouseButton1Click:Connect(function() cerrar(nil) end)
+	continuar.MouseButton1Click:Connect(function()
+		if resultado then cerrar(resultado) end
+	end)
+	cambiarClave.MouseButton1Click:Connect(function()
+		gen += 1
+		borrarGuardado()
+		resultado = nil
+		sesion.Visible = false
+		vista.Visible = true
+		titulo.TextColor3 = Color3.fromRGB(90, 190, 255)
+		caja.Text = ""
+		pintar("", nil)
+		pcall(function() caja:CaptureFocus() end)
+	end)
+
+	task.spawn(function() pcall(function() caja:CaptureFocus() end) end)
+
+	return coroutine.yield()
+end
+
+local licencia = pedirClave()
+if not licencia then return end
+-- ============================================================
+-- FIN DEL BLOQUE DE ACTIVACIÓN
+-- ============================================================
+
+
 -- ===== COLDWAR CHEAT AKIOMODS v11 (ESP + AIMBOT) =====
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -26,7 +438,6 @@ local CFG = {
 	fill = 0.45,
 	outline = 0.15,
 
-	-- aimbot
 	aimbot = false,
 	aimMode = hasMouseMove and "Mouse" or "Camara",
 	aimForceCam = false,
@@ -721,7 +1132,9 @@ local function makeSlider(parent, label, key, min, max, float)
 	end)
 	UIS.InputChanged:Connect(function(i)
 		if not grabbing then return end
-		if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
+		if i.UserInputType == Enum.UserInputType.MouseMovement then
+			setFromX(UIS:GetMouseLocation().X)
+		elseif i.UserInputType == Enum.UserInputType.Touch then
 			setFromX(i.Position.X)
 		end
 	end)
@@ -866,27 +1279,37 @@ footer.Text = "  Clic derecho = apuntar  |  RightShift = panel"
 footer.LayoutOrder = 3
 footer.Parent = frame
 
-local dragging, dragStart, startPos = false, nil, nil
+local dragging, dragPos0, dragIni, dragAcum = false, nil, nil, Vector2.zero
 title.InputBegan:Connect(function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 		dragging = true
-		dragStart = i.Position
-		startPos = Vector2.new(frame.AbsolutePosition.X, frame.AbsolutePosition.Y)
+		dragAcum = Vector2.zero
+		dragIni = i.Position
+		dragPos0 = Vector2.new(frame.AbsolutePosition.X, frame.AbsolutePosition.Y)
 	end
 end)
 UIS.InputChanged:Connect(function(i)
-	if not dragging then return end
-	if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
-	local d = i.Position - dragStart
+	if not dragging or not dragPos0 then return end
+	local delta
+	if i.UserInputType == Enum.UserInputType.MouseMovement then
+		delta = i.Delta
+	elseif i.UserInputType == Enum.UserInputType.Touch then
+		delta = i.Position - dragIni
+		dragIni = i.Position
+	else
+		return
+	end
+	dragAcum += delta
 	local vp = cam.ViewportSize
 	local size = frame.AbsoluteSize
-	local nx = math.clamp(startPos.X + d.X, 0, math.max(vp.X - size.X, 0))
-	local ny = math.clamp(startPos.Y + d.Y, 0, math.max(vp.Y - size.Y, 0))
+	local nx = math.clamp(dragPos0.X + dragAcum.X, 0, math.max(vp.X - size.X, 0))
+	local ny = math.clamp(dragPos0.Y + dragAcum.Y, 0, math.max(vp.Y - size.Y, 0))
 	frame.Position = UDim2.fromOffset(nx, ny)
 end)
 UIS.InputEnded:Connect(function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 		dragging = false
+		dragPos0 = nil
 	end
 end)
 
@@ -899,7 +1322,6 @@ closeBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ================= BINDS =================
--- solo RightShift por CAS (el juego no lo usa); el aim va por UIS para no interceptar el ADS
 pcall(function()
 	CAS:BindAction("akioGui", function(_, state)
 		if state == Enum.UserInputState.Begin then
